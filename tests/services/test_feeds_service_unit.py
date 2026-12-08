@@ -9,11 +9,15 @@ from src.ServiceDefinitions.BaseService import ServiceExceptionWithCode
 from src.ServiceDefinitions.Domain_Social.errors import (
     FEED_NOT_FOUND,
     FEED_NOT_OWNER,
+    FEED_STALE_LASTCHANGE,
     FEED_USER_REQUIRED,
 )
 
 
 class FakeFeedLoader:
+    def clear(self, key):  # DataLoader API, nothing memoized here
+        pass
+
     def __init__(self):
         self.feeds = {}
 
@@ -42,11 +46,23 @@ class FakeFeedLoader:
         return None
 
 
-def _ctx(loader, user=None):
+class FakeSourceLoader:
+    def __init__(self):
+        self.sources = {}
+
+    async def filter_by(self, feed_id):
+        return [s for s in self.sources.values() if s.feed_id == feed_id]
+
+    async def delete(self, id_):
+        self.sources.pop(id_, None)
+
+
+def _ctx(loader, user=None, source_loader=None):
     return types.SimpleNamespace(
         user=user,
         loaders=types.SimpleNamespace(
-            FeedsModel=loader
+            FeedsModel=loader,
+            FeedSourceModel=source_loader or FakeSourceLoader(),
         ),
     )
 
@@ -224,3 +240,26 @@ async def test_cannot_read_foreign_feed_by_id():
         )
 
     assert exc.value.code == FEED_NOT_OWNER
+
+
+@pytest.mark.asyncio
+async def test_delete_feed_removes_its_sources_and_checks_lastchange():
+    loader = FakeFeedLoader()
+    sources = FakeSourceLoader()
+    owner_id = uuid.uuid4()
+    ctx = _ctx(loader, user={"id": str(owner_id)}, source_loader=sources)
+
+    feed = types.SimpleNamespace(id=uuid.uuid4(), owner_id=owner_id, lastchange=1)
+    loader.feeds[feed.id] = feed
+    mine = types.SimpleNamespace(id=uuid.uuid4(), feed_id=feed.id)
+    other = types.SimpleNamespace(id=uuid.uuid4(), feed_id=uuid.uuid4())
+    sources.sources = {mine.id: mine, other.id: other}
+
+    with pytest.raises(ServiceExceptionWithCode) as exc:
+        await FeedsService.Delete(ctx=ctx, entity=types.SimpleNamespace(id=feed.id, lastchange=0))
+    assert exc.value.code == FEED_STALE_LASTCHANGE
+    assert feed.id in loader.feeds and mine.id in sources.sources
+
+    await FeedsService.Delete(ctx=ctx, entity=types.SimpleNamespace(id=feed.id, lastchange=1))
+    assert feed.id not in loader.feeds
+    assert list(sources.sources) == [other.id]

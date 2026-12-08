@@ -244,3 +244,97 @@ async def test_feed_source_update_cannot_move_to_other_feed(execute):
     # feedId / ownerId are not in the input type at all, so GraphQL rejects them
     result = await execute(SOURCE_UPDATE, {"source": {"id": str(MY_SOURCE), "lastchange": "2020-01-01T00:00:00", "feedId": str(OTHER_FEED)}})
     assert result.errors is not None
+
+
+FEED_INSERT = """
+mutation($feed: FeedInsertGQLModel!) {
+  feedInsert(feed: $feed) {
+    __typename
+    ... on FeedGQLModel { id name color ownerId lastchange }
+    ... on FeedGQLModelInsertError { msg code }
+  }
+}
+"""
+FEED_DELETE = """
+mutation($feed: FeedDeleteGQLModel!) {
+  feedDelete(feed: $feed) { __typename msg code }
+}
+"""
+SOURCE_INSERT = """
+mutation($source: FeedSourceInsertGQLModel!) {
+  feedSourceInsert(feedSource: $source) {
+    __typename
+    ... on FeedSourceGQLModel { id feedId entityId ownerId lastchange }
+    ... on FeedSourceGQLModelInsertError { msg code }
+  }
+}
+"""
+SOURCE_DELETE = """
+mutation($source: FeedSourceDeleteGQLModel!) {
+  feedSourceDelete(feedSource: $source) { __typename msg code }
+}
+"""
+
+
+@pytest.mark.asyncio
+async def test_feed_insert_owner_is_current_user(execute):
+    result = await execute(FEED_INSERT, {"feed": {"name": "Novy feed", "color": "#ff0000"}})
+    assert result.errors is None
+    feed = result.data["feedInsert"]
+    assert feed["__typename"] == "FeedGQLModel"
+    assert feed["ownerId"] == str(ME)
+
+    page = await execute("{ feedPage(limit: 100) { id } }")
+    assert feed["id"] in {f["id"] for f in page.data["feedPage"]}
+
+
+@pytest.mark.asyncio
+async def test_feed_source_insert_and_delete(execute):
+    entity = str(uuid.uuid4())
+    result = await execute(SOURCE_INSERT, {"source": {"feedId": str(MY_FEED), "entityId": entity, "entityTypeId": str(uuid.uuid4())}})
+    assert result.errors is None
+    source = result.data["feedSourceInsert"]
+    assert source["__typename"] == "FeedSourceGQLModel"
+    assert source["ownerId"] == str(ME)
+    assert source["entityId"] == entity
+
+    stale = await execute(SOURCE_DELETE, {"source": {"id": source["id"], "lastchange": "2020-01-01T00:00:00"}})
+    assert stale.data["feedSourceDelete"]["code"] == FEED_SOURCE_STALE_LASTCHANGE
+
+    deleted = await execute(SOURCE_DELETE, {"source": {"id": source["id"], "lastchange": source["lastchange"]}})
+    assert deleted.errors is None
+    assert deleted.data["feedSourceDelete"] is None
+
+    gone = await execute(READ_SOURCE, {"id": source["id"]})
+    assert gone.data["feedSourceById"] is None
+
+
+@pytest.mark.asyncio
+async def test_feed_source_insert_into_foreign_feed_is_error(execute):
+    result = await execute(SOURCE_INSERT, {"source": {"feedId": str(OTHER_FEED), "entityId": str(uuid.uuid4()), "entityTypeId": str(uuid.uuid4())}})
+    assert result.errors is None
+    error = result.data["feedSourceInsert"]
+    assert error["__typename"] == "FeedSourceGQLModelInsertError"
+    assert error["code"] == FEED_NOT_OWNER
+
+
+@pytest.mark.asyncio
+async def test_feed_delete_removes_feed_and_its_sources(execute):
+    before = (await execute(READ_FEED, {"id": str(MY_FEED)})).data["feedById"]
+
+    stale = await execute(FEED_DELETE, {"feed": {"id": str(MY_FEED), "lastchange": "2020-01-01T00:00:00"}})
+    assert stale.data["feedDelete"]["code"] == FEED_STALE_LASTCHANGE
+
+    deleted = await execute(FEED_DELETE, {"feed": {"id": str(MY_FEED), "lastchange": before["lastchange"]}})
+    assert deleted.errors is None
+    assert deleted.data["feedDelete"] is None
+
+    assert (await execute(READ_FEED, {"id": str(MY_FEED)})).data["feedById"] is None
+    assert (await execute("{ feedSourcePage(limit: 100) { id } }")).data["feedSourcePage"] == []
+
+
+@pytest.mark.asyncio
+async def test_feed_delete_foreign_feed_is_error(execute):
+    result = await execute(FEED_DELETE, {"feed": {"id": str(OTHER_FEED), "lastchange": "2020-01-01T00:00:00"}})
+    assert result.data["feedDelete"]["__typename"] == "FeedGQLModelDeleteError"
+    assert result.data["feedDelete"]["code"] == FEED_NOT_OWNER

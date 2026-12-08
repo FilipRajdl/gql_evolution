@@ -4,7 +4,7 @@ import typing
 import strawberry
 from uoishelpers.gqlpermissions import OnlyForAuthentized
 from uoishelpers.gqlpermissions.LoadDataExtension import LoadDataExtension
-from uoishelpers.resolvers import UpdateError, VectorResolver, createInputs2
+from uoishelpers.resolvers import DeleteError, InputModelMixin, InsertError, UpdateError, VectorResolver, createInputs2
 
 from src.GraphTypeDefinitions.ApplicationInfo import ApplicationInfo
 from src.GraphTypeDefinitions.BaseGQLModel import BaseGQLModel, IDType, Relation
@@ -101,8 +101,47 @@ class FeedUpdateGQLModel:
     changedby_id: strawberry.Private[IDType] = None
 
 
+@strawberry.input(description='Input for creating a feed. The owner is always the current user.')
+class FeedInsertGQLModel(InputModelMixin):
+    getLoader = FeedGQLModel.getLoader
+
+    id: typing.Optional[IDType] = strawberry.field(description='Client generated id of the new feed (optional)', default=None)
+    name: typing.Optional[str] = strawberry.field(description='Name of the feed', default=None)
+    description: typing.Optional[str] = strawberry.field(description='What the feed is about', default=None)
+    color: typing.Optional[str] = strawberry.field(description='Color of the feed, e.g. "#3498db"', default=None)
+    createdby_id: strawberry.Private[IDType] = None
+    rbacobject_id: strawberry.Private[IDType] = None
+
+
+@strawberry.input(description='Input for deleting a feed (its sources are deleted too); lastchange must be the value you last read.')
+class FeedDeleteGQLModel:
+    id: IDType = strawberry.field(description='ID of the feed to delete')
+    lastchange: datetime.datetime = strawberry.field(description='lastchange read together with the feed (optimistic concurrency token)')
+
+
 @strawberry.interface(description='Feed mutations')
 class FeedMutation:
+    @strawberry.mutation(
+        description='Create a new feed owned by the current user.',
+        permission_classes=[OnlyForAuthentized],
+    )
+    async def feed_insert(
+        self,
+        info: ApplicationInfo,
+        feed: FeedInsertGQLModel,
+    ) -> typing.Union[FeedGQLModel, InsertError[FeedGQLModel]]:
+        service = info.ServiceCtx.Services.FeedsService
+        return await service.ExecuteServiceMethod(
+            service.Create(ctx=info.ServiceCtx, entity=feed),
+            Error=service.CreateErrorCallback(
+                ErrorClass=InsertError[FeedGQLModel],
+                code='2c7b9e14-5f08-4a63-b1d9-e8a43f60c25d',
+                location='feed_insert',
+                _input=feed,
+            ),
+            OK=FeedGQLModel.from_dataclass,
+        )
+
     # shortcut: ownership is checked in FeedsService, no RBAC roles yet; add the RBAC extensions once the teacher confirms the model
     @strawberry.mutation(
         description='Update a feed of the current user. Fails with an error when the feed belongs to someone else or lastchange is outdated.',
@@ -128,4 +167,30 @@ class FeedMutation:
                 _entity=FeedGQLModel.from_dataclass(db_row),
             ),
             OK=FeedGQLModel.from_dataclass,
+        )
+
+    @strawberry.mutation(
+        description='Delete a feed of the current user together with its sources. Fails with an error when the feed belongs to someone else or lastchange is outdated.',
+        permission_classes=[OnlyForAuthentized],
+        extensions=[
+            LoadDataExtension[DeleteError, FeedGQLModel](),
+        ],
+    )
+    async def feed_delete(
+        self,
+        info: ApplicationInfo,
+        feed: FeedDeleteGQLModel,
+        db_row: typing.Any,
+    ) -> typing.Optional[DeleteError[FeedGQLModel]]:
+        service = info.ServiceCtx.Services.FeedsService
+        return await service.ExecuteServiceMethod(
+            service.Delete(ctx=info.ServiceCtx, entity=feed),
+            Error=service.CreateErrorCallback(
+                ErrorClass=DeleteError[FeedGQLModel],
+                code='9a4e1d73-c62b-4f80-8e57-3b0f2d9c6a14',
+                location='feed_delete',
+                _input=feed,
+                _entity=FeedGQLModel.from_dataclass(db_row),
+            ),
+            OK=lambda result: None,
         )

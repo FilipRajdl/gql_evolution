@@ -144,11 +144,21 @@ class FeedSourceService(BaseService[IDLoader[FeedSourceModel]]):
     @classmethod
     async def DeleteByOwner(cls, ctx: ServiceContext, entity):
         loader = await cls.getLoader(ctx)
+        # uoishelpers re-primes the row after update under a string key, not the UUID key load() uses; drop the stale copy
+        loader.clear(entity.id)
 
-        await cls.EnsureUserIsOwnerForSource(
+        source = await cls.EnsureUserIsOwnerForSource(
             ctx=ctx,
             source_id=entity.id,
         )
+        # the loader does not check lastchange on delete; the API always sends it, internal callers may omit it
+        lastchange = getattr(entity, "lastchange", None)
+        if lastchange is not None and lastchange != source.lastchange:
+            raise ServiceExceptionWithCode(
+                ERROR_MESSAGES[FEED_SOURCE_STALE_LASTCHANGE],
+                code=FEED_SOURCE_STALE_LASTCHANGE,
+                location="DeleteByOwner",
+            )
 
         return await loader.delete(entity.id)
 
@@ -199,6 +209,7 @@ class FeedSourceService(BaseService[IDLoader[FeedSourceModel]]):
         attributes = dict(extraAttributes or {})
         attributes["owner_id"] = feed.owner_id
         attributes["feed_id"] = feed.id
+        attributes["createdby_id"] = feed.owner_id  # only the feed owner gets here
 
         return await super().Create(
             ctx=ctx,

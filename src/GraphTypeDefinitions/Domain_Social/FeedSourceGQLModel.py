@@ -4,7 +4,7 @@ import typing
 import strawberry
 from uoishelpers.gqlpermissions import OnlyForAuthentized
 from uoishelpers.gqlpermissions.LoadDataExtension import LoadDataExtension
-from uoishelpers.resolvers import UpdateError, createInputs2
+from uoishelpers.resolvers import DeleteError, InputModelMixin, InsertError, UpdateError, createInputs2
 
 from src.GraphTypeDefinitions.ApplicationInfo import ApplicationInfo
 from src.GraphTypeDefinitions.BaseGQLModel import BaseGQLModel, IDType, Relation
@@ -97,8 +97,47 @@ class FeedSourceUpdateGQLModel:
     changedby_id: strawberry.Private[IDType] = None
 
 
+@strawberry.input(description='Input for adding a source to one of your feeds: which entity the feed should follow. The owner is taken from the feed.')
+class FeedSourceInsertGQLModel(InputModelMixin):
+    getLoader = FeedSourceGQLModel.getLoader
+
+    id: typing.Optional[IDType] = strawberry.field(description='Client generated id of the new source (optional)', default=None)
+    feed_id: IDType = strawberry.field(description='ID of your feed the source is added to')
+    entity_id: IDType = strawberry.field(description='ID of the followed entity (project, grant, ...)')
+    entity_type_id: IDType = strawberry.field(description='ID of the type of the followed entity')
+    createdby_id: strawberry.Private[IDType] = None
+    rbacobject_id: strawberry.Private[IDType] = None
+
+
+@strawberry.input(description='Input for removing a source from a feed; lastchange must be the value you last read.')
+class FeedSourceDeleteGQLModel:
+    id: IDType = strawberry.field(description='ID of the feed source to delete')
+    lastchange: datetime.datetime = strawberry.field(description='lastchange read together with the source (optimistic concurrency token)')
+
+
 @strawberry.interface(description='FeedSource mutations')
 class FeedSourceMutation:
+    @strawberry.mutation(
+        description='Add a source to a feed of the current user. Fails with an error when the feed belongs to someone else.',
+        permission_classes=[OnlyForAuthentized],
+    )
+    async def feed_source_insert(
+        self,
+        info: ApplicationInfo,
+        feed_source: FeedSourceInsertGQLModel,
+    ) -> typing.Union[FeedSourceGQLModel, InsertError[FeedSourceGQLModel]]:
+        service = info.ServiceCtx.Services.FeedSourceService
+        return await service.ExecuteServiceMethod(
+            service.Create(ctx=info.ServiceCtx, entity=feed_source),
+            Error=service.CreateErrorCallback(
+                ErrorClass=InsertError[FeedSourceGQLModel],
+                code='f3c85a20-7d1e-4b94-a6f2-1e9d4b07c83e',
+                location='feed_source_insert',
+                _input=feed_source,
+            ),
+            OK=FeedSourceGQLModel.from_dataclass,
+        )
+
     # shortcut: ownership is checked in FeedSourceService, no RBAC roles yet; add the RBAC extensions once the teacher confirms the model
     @strawberry.mutation(
         description='Update a feed source of the current user. Fails with an error when the source belongs to someone else or lastchange is outdated.',
@@ -124,4 +163,30 @@ class FeedSourceMutation:
                 _entity=FeedSourceGQLModel.from_dataclass(db_row),
             ),
             OK=FeedSourceGQLModel.from_dataclass,
+        )
+
+    @strawberry.mutation(
+        description='Remove a source from a feed of the current user. Fails with an error when the source belongs to someone else or lastchange is outdated.',
+        permission_classes=[OnlyForAuthentized],
+        extensions=[
+            LoadDataExtension[DeleteError, FeedSourceGQLModel](),
+        ],
+    )
+    async def feed_source_delete(
+        self,
+        info: ApplicationInfo,
+        feed_source: FeedSourceDeleteGQLModel,
+        db_row: typing.Any,
+    ) -> typing.Optional[DeleteError[FeedSourceGQLModel]]:
+        service = info.ServiceCtx.Services.FeedSourceService
+        return await service.ExecuteServiceMethod(
+            service.Delete(ctx=info.ServiceCtx, entity=feed_source),
+            Error=service.CreateErrorCallback(
+                ErrorClass=DeleteError[FeedSourceGQLModel],
+                code='6d0b3f91-a84c-4e27-9c15-72e8f4a1b5d6',
+                location='feed_source_delete',
+                _input=feed_source,
+                _entity=FeedSourceGQLModel.from_dataclass(db_row),
+            ),
+            OK=lambda result: None,
         )

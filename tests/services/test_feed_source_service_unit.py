@@ -17,6 +17,9 @@ from src.ServiceDefinitions.Domain_Social.errors import (
 from src.ServiceDefinitions.ServiceContext import ServiceContext
 
 class FakeSourceLoader:
+    def clear(self, key):  # DataLoader API, nothing memoized here
+        pass
+
     
     def __init__(self, sources=None):
         self.sources = sources or {}
