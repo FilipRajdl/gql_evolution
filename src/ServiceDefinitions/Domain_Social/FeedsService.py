@@ -101,6 +101,8 @@ class FeedsService(BaseService[IDLoader[FeedsModel]]):
         attributes = dict(extraAttributes or {})
         attributes["owner_id"] = user_id
         attributes["createdby_id"] = user_id
+        # feeds are personal: the RBAC object ruling a feed is its owner
+        attributes["rbacobject_id"] = user_id
 
         return await super().Create(
             ctx=ctx,
@@ -117,6 +119,7 @@ class FeedsService(BaseService[IDLoader[FeedsModel]]):
 
         values = dict(extraValues or {})
         values["owner_id"] = feed.owner_id
+        values["rbacobject_id"] = feed.owner_id
         values["id"] = feed.id
         values["changedby_id"] = cls._get_user_id(ctx)
 

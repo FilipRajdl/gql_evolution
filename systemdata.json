@@ -41,6 +41,7 @@
       "name": "Demo - moje projekty",
       "description": "Ukazkovy feed pro projektovy den",
       "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6",
+      "rbacobject_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6",
       "color": "#3498db"
     },
     {
@@ -48,6 +49,7 @@
       "name": "Grantove vyzvy",
       "description": "Novinky o sledovanych grantovych vyzvach",
       "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6",
+      "rbacobject_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6",
       "color": "#2ecc71"
     },
     {
@@ -55,6 +57,7 @@
       "name": "Aktivity fakulty",
       "description": "Prehled aktivit a novinek fakulty",
       "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6",
+      "rbacobject_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6",
       "color": "#9b59b6"
     },
     {
@@ -62,6 +65,7 @@
       "name": "Sledovane objekty",
       "description": "Spolecny prehled vybranych projektu a grantu",
       "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6",
+      "rbacobject_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6",
       "color": "#e67e22"
     },
     {
@@ -69,6 +73,7 @@
       "name": "Cizi feed - projekty Ady Beckove",
       "description": "Demo: feed jine uzivatelky, Zdenka Simeckova ho nesmi videt",
       "owner_id": "c33a4d4b-04dd-41ec-9510-d1136dc8bbe3",
+      "rbacobject_id": "c33a4d4b-04dd-41ec-9510-d1136dc8bbe3",
       "color": "#c0392b"
     },
     {
@@ -76,6 +81,7 @@
       "name": "Cizi feed - grantove vyzvy Ady Beckove",
       "description": "Demo: dalsi cizi feed pro ukazku chybovych hlasek",
       "owner_id": "c33a4d4b-04dd-41ec-9510-d1136dc8bbe3",
+      "rbacobject_id": "c33a4d4b-04dd-41ec-9510-d1136dc8bbe3",
       "color": "#8e44ad"
     }
   ],
@@ -85,77 +91,88 @@
       "feed_id": "77777777-7777-4777-8777-777777777777",
       "entity_id": "11111111-1111-4111-8111-111111111111",
       "entity_type_id": "22222222-2222-4222-8222-222222222222",
-      "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"
+      "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6",
+      "rbacobject_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"
     },
     {
       "id": "a0000000-0000-4000-8000-000000000001",
       "feed_id": "77777777-7777-4777-8777-777777777777",
       "entity_id": "10000000-0000-4000-8000-000000000002",
       "entity_type_id": "22222222-2222-4222-8222-222222222222",
-      "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"
+      "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6",
+      "rbacobject_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"
     },
     {
       "id": "a0000000-0000-4000-8000-000000000002",
       "feed_id": "77777777-7777-4777-8777-777777777777",
       "entity_id": "10000000-0000-4000-8000-000000000003",
       "entity_type_id": "44444444-4444-4444-8444-444444444444",
-      "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"
+      "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6",
+      "rbacobject_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"
     },
     {
       "id": "a0000000-0000-4000-8000-000000000003",
       "feed_id": "90000000-0000-4000-8000-000000000001",
       "entity_id": "10000000-0000-4000-8000-000000000004",
       "entity_type_id": "44444444-4444-4444-8444-444444444444",
-      "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"
+      "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6",
+      "rbacobject_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"
     },
     {
       "id": "a0000000-0000-4000-8000-000000000004",
       "feed_id": "90000000-0000-4000-8000-000000000001",
       "entity_id": "10000000-0000-4000-8000-000000000005",
       "entity_type_id": "44444444-4444-4444-8444-444444444444",
-      "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"
+      "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6",
+      "rbacobject_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"
     },
     {
       "id": "a0000000-0000-4000-8000-000000000005",
       "feed_id": "90000000-0000-4000-8000-000000000002",
       "entity_id": "10000000-0000-4000-8000-000000000006",
       "entity_type_id": "55555555-5555-4555-8555-555555555555",
-      "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"
+      "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6",
+      "rbacobject_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"
     },
     {
       "id": "a0000000-0000-4000-8000-000000000006",
       "feed_id": "90000000-0000-4000-8000-000000000002",
       "entity_id": "10000000-0000-4000-8000-000000000007",
       "entity_type_id": "55555555-5555-4555-8555-555555555555",
-      "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"
+      "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6",
+      "rbacobject_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"
     },
     {
       "id": "a0000000-0000-4000-8000-000000000007",
       "feed_id": "90000000-0000-4000-8000-000000000003",
       "entity_id": "10000000-0000-4000-8000-000000000008",
       "entity_type_id": "22222222-2222-4222-8222-222222222222",
-      "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"
+      "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6",
+      "rbacobject_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"
     },
     {
       "id": "a0000000-0000-4000-8000-000000000008",
       "feed_id": "90000000-0000-4000-8000-000000000003",
       "entity_id": "10000000-0000-4000-8000-000000000009",
       "entity_type_id": "44444444-4444-4444-8444-444444444444",
-      "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"
+      "owner_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6",
+      "rbacobject_id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"
     },
     {
       "id": "a0000000-0000-4000-8000-000000000101",
       "feed_id": "90000000-0000-4000-8000-000000000101",
       "entity_id": "10000000-0000-4000-8000-000000000001",
       "entity_type_id": "22222222-2222-4222-8222-222222222222",
-      "owner_id": "c33a4d4b-04dd-41ec-9510-d1136dc8bbe3"
+      "owner_id": "c33a4d4b-04dd-41ec-9510-d1136dc8bbe3",
+      "rbacobject_id": "c33a4d4b-04dd-41ec-9510-d1136dc8bbe3"
     },
     {
       "id": "a0000000-0000-4000-8000-000000000102",
       "feed_id": "90000000-0000-4000-8000-000000000102",
       "entity_id": "10000000-0000-4000-8000-000000000009",
       "entity_type_id": "44444444-4444-4444-8444-444444444444",
-      "owner_id": "c33a4d4b-04dd-41ec-9510-d1136dc8bbe3"
+      "owner_id": "c33a4d4b-04dd-41ec-9510-d1136dc8bbe3",
+      "rbacobject_id": "c33a4d4b-04dd-41ec-9510-d1136dc8bbe3"
     }
   ]
 }

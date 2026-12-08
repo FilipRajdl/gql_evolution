@@ -127,6 +127,7 @@ class FeedSourceService(BaseService[IDLoader[FeedSourceModel]]):
                 )
 
         values["changedby_id"] = source.owner_id  # only the owner gets here
+        values["rbacobject_id"] = source.owner_id
 
         result = await loader.update(
             entity=entity,
@@ -210,6 +211,8 @@ class FeedSourceService(BaseService[IDLoader[FeedSourceModel]]):
         attributes["owner_id"] = feed.owner_id
         attributes["feed_id"] = feed.id
         attributes["createdby_id"] = feed.owner_id  # only the feed owner gets here
+        # sources are personal like their feed: the RBAC object is the owner
+        attributes["rbacobject_id"] = feed.owner_id
 
         return await super().Create(
             ctx=ctx,

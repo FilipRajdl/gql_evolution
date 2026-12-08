@@ -338,3 +338,32 @@ async def test_feed_delete_foreign_feed_is_error(execute):
     result = await execute(FEED_DELETE, {"feed": {"id": str(OTHER_FEED), "lastchange": "2020-01-01T00:00:00"}})
     assert result.data["feedDelete"]["__typename"] == "FeedGQLModelDeleteError"
     assert result.data["feedDelete"]["code"] == FEED_NOT_OWNER
+
+
+@pytest.mark.asyncio
+async def test_rbacobject_is_owner_for_inserted_feed_and_source(execute):
+    feed = (await execute(
+        "mutation { feedInsert(feed: {name: \"RBAC feed\"}) { ... on FeedGQLModel { id rbacobjectId } } }"
+    )).data["feedInsert"]
+    assert feed["rbacobjectId"] == str(ME)
+
+    source = (await execute(
+        "mutation($s: FeedSourceInsertGQLModel!) { feedSourceInsert(feedSource: $s) { ... on FeedSourceGQLModel { lastchange id rbacobjectId } } }",
+        {"s": {"feedId": feed["id"], "entityId": str(uuid.uuid4()), "entityTypeId": str(uuid.uuid4())}},
+    )).data["feedSourceInsert"]
+    assert source["rbacobjectId"] == str(ME)
+
+    updated = (await execute(
+        "mutation($s: FeedSourceUpdateGQLModel!) { feedSourceUpdate(feedSource: $s) { ... on FeedSourceGQLModel { rbacobjectId } } }",
+        {"s": {"id": source["id"], "lastchange": source["lastchange"], "entityId": str(uuid.uuid4())}},
+    )).data["feedSourceUpdate"]
+    assert updated["rbacobjectId"] == str(ME)
+
+
+def test_systemdata_feeds_have_rbacobject_equal_to_owner():
+    import json
+    from pathlib import Path
+    data = json.loads((Path(__file__).resolve().parents[2] / "systemdata.json").read_text(encoding="utf-8"))
+    for table in ("feeds", "feed_sources"):
+        for row in data[table]:
+            assert row["rbacobject_id"] == row["owner_id"], (table, row["id"])
