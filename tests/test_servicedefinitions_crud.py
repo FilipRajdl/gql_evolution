@@ -123,9 +123,10 @@ async def service_context():
     async with session_maker() as session:
         loaders = LoaderMap(session)
 
+        # Feed services require a logged-in user; Zdenka Simeckova owns the demo feeds in systemdata.json
         ctx = ServiceContext(
             loaders=loaders,
-            user=None,
+            user={"id": "51d101a0-81f1-44ca-8366-6cf51432e8d6"},
             request=None,
         )
 

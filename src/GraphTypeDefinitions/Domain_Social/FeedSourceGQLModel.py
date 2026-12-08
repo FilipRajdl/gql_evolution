@@ -1,8 +1,10 @@
+import datetime
 import typing
 
 import strawberry
 from uoishelpers.gqlpermissions import OnlyForAuthentized
-from uoishelpers.resolvers import createInputs2
+from uoishelpers.gqlpermissions.LoadDataExtension import LoadDataExtension
+from uoishelpers.resolvers import UpdateError, createInputs2
 
 from src.GraphTypeDefinitions.ApplicationInfo import ApplicationInfo
 from src.GraphTypeDefinitions.BaseGQLModel import BaseGQLModel, IDType, Relation
@@ -84,3 +86,42 @@ class FeedSourceQuery:
         permission_classes=[OnlyForAuthentized],
         resolver=resolve_feed_source_page,
     )
+
+
+@strawberry.input(description='Input for updating a feed source: which entity it follows. Feed and owner cannot be changed; lastchange must be the value you last read.')
+class FeedSourceUpdateGQLModel:
+    id: IDType = strawberry.field(description='ID of the feed source to update')
+    lastchange: datetime.datetime = strawberry.field(description='lastchange read together with the source (optimistic concurrency token)')
+    entity_id: typing.Optional[IDType] = strawberry.field(description='ID of the newly followed entity', default=strawberry.UNSET)
+    entity_type_id: typing.Optional[IDType] = strawberry.field(description='ID of the type of the newly followed entity', default=strawberry.UNSET)
+    changedby_id: strawberry.Private[IDType] = None
+
+
+@strawberry.interface(description='FeedSource mutations')
+class FeedSourceMutation:
+    # shortcut: ownership is checked in FeedSourceService, no RBAC roles yet; add the RBAC extensions once the teacher confirms the model
+    @strawberry.mutation(
+        description='Update a feed source of the current user. Fails with an error when the source belongs to someone else or lastchange is outdated.',
+        permission_classes=[OnlyForAuthentized],
+        extensions=[
+            LoadDataExtension[UpdateError, FeedSourceGQLModel](),
+        ],
+    )
+    async def feed_source_update(
+        self,
+        info: ApplicationInfo,
+        feed_source: FeedSourceUpdateGQLModel,
+        db_row: typing.Any,
+    ) -> typing.Union[FeedSourceGQLModel, UpdateError[FeedSourceGQLModel]]:
+        service = info.ServiceCtx.Services.FeedSourceService
+        return await service.ExecuteServiceMethod(
+            service.Update(ctx=info.ServiceCtx, entity=feed_source),
+            Error=service.CreateErrorCallback(
+                ErrorClass=UpdateError[FeedSourceGQLModel],
+                code='e5a07c38-91d4-4b26-8f3e-6d2b8a1c4f75',
+                location='feed_source_update',
+                _input=feed_source,
+                _entity=FeedSourceGQLModel.from_dataclass(db_row),
+            ),
+            OK=FeedSourceGQLModel.from_dataclass,
+        )

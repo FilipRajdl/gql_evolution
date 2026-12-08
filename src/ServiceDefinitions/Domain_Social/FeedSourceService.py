@@ -15,6 +15,7 @@ from .errors import (
     FEED_SOURCE_NOT_OWNER,
     ERROR_MESSAGES,
     FEED_SOURCE_IMMUTABLE,
+    FEED_SOURCE_STALE_LASTCHANGE,
 )
 
 
@@ -125,10 +126,20 @@ class FeedSourceService(BaseService[IDLoader[FeedSourceModel]]):
                     location="UpdateByOwner",
                 )
 
-        return await loader.update(
+        values["changedby_id"] = source.owner_id  # only the owner gets here
+
+        result = await loader.update(
             entity=entity,
             extraValues=values,
         )
+        # loader.update returns None when lastchange does not match (optimistic locking)
+        if result is None:
+            raise ServiceExceptionWithCode(
+                ERROR_MESSAGES[FEED_SOURCE_STALE_LASTCHANGE],
+                code=FEED_SOURCE_STALE_LASTCHANGE,
+                location="UpdateByOwner",
+            )
+        return result
 
     @classmethod
     async def DeleteByOwner(cls, ctx: ServiceContext, entity):

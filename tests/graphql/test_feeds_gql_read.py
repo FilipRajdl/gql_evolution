@@ -10,10 +10,16 @@ import uuid
 import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from uoishelpers.dataloaders.IDLoader import GLOBAL_ENTITY_CACHE
 
 from src.DBDefinitions import BaseDBModel, FeedSourceModel, FeedsModel, FeedsTypeModel
 from src.GraphTypeDefinitions.GraphQLContext import GraphQLContext
-from src.ServiceDefinitions.Domain_Social.errors import FEED_NOT_OWNER
+from src.ServiceDefinitions.Domain_Social.errors import (
+    FEED_NOT_OWNER,
+    FEED_SOURCE_NOT_OWNER,
+    FEED_SOURCE_STALE_LASTCHANGE,
+    FEED_STALE_LASTCHANGE,
+)
 from tests.support.explicit_schema import create_explicit_test_schema
 from tests.support.fake_permissions_extension import FakeRolePermissionSchemaExtension
 from tests.support.fake_whoami_extension import FakeWhoAmIExtension
@@ -30,6 +36,8 @@ CHILD_TYPE = uuid.uuid4()
 
 @pytest_asyncio.fixture
 async def execute(tmp_path):
+    # every test has its own DB but the same ids; the process-wide 20 s entity cache would leak rows between tests
+    GLOBAL_ENTITY_CACHE._data.clear()
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'feeds.db'}")
     async with engine.begin() as conn:
         await conn.run_sync(BaseDBModel.metadata.create_all)
@@ -133,3 +141,106 @@ async def test_feed_type_tree(execute):
     page = await execute("{ feedTypePage(limit: 100) { id } }")
     assert page.errors is None
     assert {t["id"] for t in page.data["feedTypePage"]} == {str(PARENT_TYPE), str(CHILD_TYPE)}
+
+
+FEED_UPDATE = """
+mutation($feed: FeedUpdateGQLModel!) {
+  feedUpdate(feed: $feed) {
+    __typename
+    ... on FeedGQLModel { id name color lastchange }
+    ... on FeedGQLModelUpdateError { msg code location }
+  }
+}
+"""
+READ_FEED = "query($id: UUID!) { feedById(id: $id) { id name color lastchange } }"
+
+
+@pytest.mark.asyncio
+async def test_feed_update_own_feed(execute):
+    before = (await execute(READ_FEED, {"id": str(MY_FEED)})).data["feedById"]
+
+    result = await execute(FEED_UPDATE, {"feed": {"id": str(MY_FEED), "lastchange": before["lastchange"], "name": "Prejmenovany"}})
+    assert result.errors is None
+    updated = result.data["feedUpdate"]
+    assert updated["__typename"] == "FeedGQLModel"
+    assert updated["name"] == "Prejmenovany"
+    assert updated["color"] == "#3498db"  # not sent -> unchanged
+    assert updated["lastchange"] != before["lastchange"]
+
+    after = (await execute(READ_FEED, {"id": str(MY_FEED)})).data["feedById"]
+    assert after["name"] == "Prejmenovany"
+
+
+@pytest.mark.asyncio
+async def test_feed_update_stale_lastchange_is_error(execute):
+    before = (await execute(READ_FEED, {"id": str(MY_FEED)})).data["feedById"]
+    first = await execute(FEED_UPDATE, {"feed": {"id": str(MY_FEED), "lastchange": before["lastchange"], "name": "Prvni"}})
+    assert first.data["feedUpdate"]["__typename"] == "FeedGQLModel"
+
+    second = await execute(FEED_UPDATE, {"feed": {"id": str(MY_FEED), "lastchange": before["lastchange"], "name": "Druha"}})
+    assert second.errors is None
+    error = second.data["feedUpdate"]
+    assert error["__typename"] == "FeedGQLModelUpdateError"
+    assert error["code"] == FEED_STALE_LASTCHANGE
+
+    after = (await execute(READ_FEED, {"id": str(MY_FEED)})).data["feedById"]
+    assert after["name"] == "Prvni"
+
+
+@pytest.mark.asyncio
+async def test_feed_update_foreign_feed_is_error(execute):
+    result = await execute(FEED_UPDATE, {"feed": {"id": str(OTHER_FEED), "lastchange": "2020-01-01T00:00:00", "name": "Ukradeny"}})
+    assert result.errors is None
+    error = result.data["feedUpdate"]
+    assert error["__typename"] == "FeedGQLModelUpdateError"
+    assert error["code"] == FEED_NOT_OWNER
+
+
+SOURCE_UPDATE = """
+mutation($source: FeedSourceUpdateGQLModel!) {
+  feedSourceUpdate(feedSource: $source) {
+    __typename
+    ... on FeedSourceGQLModel { id entityId entityTypeId feedId ownerId lastchange }
+    ... on FeedSourceGQLModelUpdateError { msg code location }
+  }
+}
+"""
+READ_SOURCE = "query($id: UUID!) { feedSourceById(id: $id) { id entityId entityTypeId lastchange } }"
+
+
+@pytest.mark.asyncio
+async def test_feed_source_update_own_source(execute):
+    before = (await execute(READ_SOURCE, {"id": str(MY_SOURCE)})).data["feedSourceById"]
+    new_entity = str(uuid.uuid4())
+
+    result = await execute(SOURCE_UPDATE, {"source": {"id": str(MY_SOURCE), "lastchange": before["lastchange"], "entityId": new_entity}})
+    assert result.errors is None
+    updated = result.data["feedSourceUpdate"]
+    assert updated["__typename"] == "FeedSourceGQLModel"
+    assert updated["entityId"] == new_entity
+    assert updated["entityTypeId"] == before["entityTypeId"]  # not sent -> unchanged
+    assert updated["feedId"] == str(MY_FEED)
+    assert updated["ownerId"] == str(ME)
+
+    stale = await execute(SOURCE_UPDATE, {"source": {"id": str(MY_SOURCE), "lastchange": before["lastchange"], "entityId": str(uuid.uuid4())}})
+    assert stale.data["feedSourceUpdate"]["__typename"] == "FeedSourceGQLModelUpdateError"
+    assert stale.data["feedSourceUpdate"]["code"] == FEED_SOURCE_STALE_LASTCHANGE
+
+    after = (await execute(READ_SOURCE, {"id": str(MY_SOURCE)})).data["feedSourceById"]
+    assert after["entityId"] == new_entity
+
+
+@pytest.mark.asyncio
+async def test_feed_source_update_foreign_source_is_error(execute):
+    result = await execute(SOURCE_UPDATE, {"source": {"id": str(OTHER_SOURCE), "lastchange": "2020-01-01T00:00:00", "entityId": str(uuid.uuid4())}})
+    assert result.errors is None
+    error = result.data["feedSourceUpdate"]
+    assert error["__typename"] == "FeedSourceGQLModelUpdateError"
+    assert error["code"] == FEED_SOURCE_NOT_OWNER
+
+
+@pytest.mark.asyncio
+async def test_feed_source_update_cannot_move_to_other_feed(execute):
+    # feedId / ownerId are not in the input type at all, so GraphQL rejects them
+    result = await execute(SOURCE_UPDATE, {"source": {"id": str(MY_SOURCE), "lastchange": "2020-01-01T00:00:00", "feedId": str(OTHER_FEED)}})
+    assert result.errors is not None

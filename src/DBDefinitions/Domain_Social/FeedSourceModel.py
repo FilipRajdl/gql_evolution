@@ -15,6 +15,7 @@ class FeedSourceModel(BaseDBModel):
         index=True,
         nullable=False,
         kw_only=True,
+        default=None,
         comment="ID of the feed that contains this source",
     )
 
@@ -23,6 +24,7 @@ class FeedSourceModel(BaseDBModel):
         index=True,
         nullable=False,
         kw_only=True,
+        default=None,
         comment="ID of the tracked entity",
     )
 
@@ -33,6 +35,7 @@ class FeedSourceModel(BaseDBModel):
         index=True,
         nullable=False,
         kw_only=True,
+        default=None,
         comment="ID of the tracked entity type",
     )
 
@@ -41,6 +44,7 @@ class FeedSourceModel(BaseDBModel):
         index=True,
         nullable=False,
         kw_only=True,
+        default=None,
         comment="ID of the user who owns this source setting",
     )
 

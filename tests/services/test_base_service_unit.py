@@ -158,13 +158,14 @@ async def test_execute_service_method_maps_sqlalchemy_errors():
     async def operation():
         raise sqlalchemy.exc.SQLAlchemyError("db failed")
 
-    async def error(msg, code):
-        return {"msg": msg, "code": code}
+    async def error(msg, code, exception):
+        return {"msg": msg, "code": code, "exception": exception}
 
     result = await FakeService.ExecuteServiceMethod(operation(), Error=error)
 
-    assert result["msg"] == "Database operation failed"
+    assert result["msg"].startswith("Database error: db failed")
     assert result["code"] in (None, "unknown")
+    assert isinstance(result["exception"], sqlalchemy.exc.SQLAlchemyError)
 
 
 @pytest.mark.asyncio

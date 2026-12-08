@@ -13,6 +13,7 @@ from src.ServiceDefinitions.ServiceContext import ServiceContext
 from .errors import (
     FEED_NOT_FOUND,
     FEED_NOT_OWNER,
+    FEED_STALE_LASTCHANGE,
     FEED_USER_REQUIRED,
     ERROR_MESSAGES,
 )
@@ -116,12 +117,21 @@ class FeedsService(BaseService[IDLoader[FeedsModel]]):
         values = dict(extraValues or {})
         values["owner_id"] = feed.owner_id
         values["id"] = feed.id
+        values["changedby_id"] = cls._get_user_id(ctx)
 
-        return await super().Update(
+        result = await super().Update(
             ctx=ctx,
             entity=entity,
             extraValues=values,
         )
+        # loader.update returns None when lastchange does not match (optimistic locking)
+        if result is None:
+            raise ServiceExceptionWithCode(
+                ERROR_MESSAGES[FEED_STALE_LASTCHANGE],
+                code=FEED_STALE_LASTCHANGE,
+                location="FeedsService.Update",
+            )
+        return result
 
     @classmethod
     async def Delete(cls, ctx, entity):

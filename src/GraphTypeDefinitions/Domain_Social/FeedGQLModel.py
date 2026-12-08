@@ -1,8 +1,10 @@
+import datetime
 import typing
 
 import strawberry
 from uoishelpers.gqlpermissions import OnlyForAuthentized
-from uoishelpers.resolvers import VectorResolver, createInputs2
+from uoishelpers.gqlpermissions.LoadDataExtension import LoadDataExtension
+from uoishelpers.resolvers import UpdateError, VectorResolver, createInputs2
 
 from src.GraphTypeDefinitions.ApplicationInfo import ApplicationInfo
 from src.GraphTypeDefinitions.BaseGQLModel import BaseGQLModel, IDType, Relation
@@ -87,3 +89,43 @@ class FeedQuery:
         permission_classes=[OnlyForAuthentized],
         resolver=resolve_feed_page,
     )
+
+
+@strawberry.input(description='Input for updating a feed. Fields left out are not changed; lastchange must be the value you last read.')
+class FeedUpdateGQLModel:
+    id: IDType = strawberry.field(description='ID of the feed to update')
+    lastchange: datetime.datetime = strawberry.field(description='lastchange read together with the feed (optimistic concurrency token)')
+    name: typing.Optional[str] = strawberry.field(description='New name of the feed', default=strawberry.UNSET)
+    description: typing.Optional[str] = strawberry.field(description='New description of the feed', default=strawberry.UNSET)
+    color: typing.Optional[str] = strawberry.field(description='New color of the feed, e.g. "#3498db"', default=strawberry.UNSET)
+    changedby_id: strawberry.Private[IDType] = None
+
+
+@strawberry.interface(description='Feed mutations')
+class FeedMutation:
+    # shortcut: ownership is checked in FeedsService, no RBAC roles yet; add the RBAC extensions once the teacher confirms the model
+    @strawberry.mutation(
+        description='Update a feed of the current user. Fails with an error when the feed belongs to someone else or lastchange is outdated.',
+        permission_classes=[OnlyForAuthentized],
+        extensions=[
+            LoadDataExtension[UpdateError, FeedGQLModel](),
+        ],
+    )
+    async def feed_update(
+        self,
+        info: ApplicationInfo,
+        feed: FeedUpdateGQLModel,
+        db_row: typing.Any,
+    ) -> typing.Union[FeedGQLModel, UpdateError[FeedGQLModel]]:
+        service = info.ServiceCtx.Services.FeedsService
+        return await service.ExecuteServiceMethod(
+            service.Update(ctx=info.ServiceCtx, entity=feed),
+            Error=service.CreateErrorCallback(
+                ErrorClass=UpdateError[FeedGQLModel],
+                code='8f2d4c61-0b7a-4e93-a5d8-c41e7f2b9063',
+                location='feed_update',
+                _input=feed,
+                _entity=FeedGQLModel.from_dataclass(db_row),
+            ),
+            OK=FeedGQLModel.from_dataclass,
+        )
