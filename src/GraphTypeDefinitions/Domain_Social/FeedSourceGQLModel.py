@@ -9,7 +9,7 @@ from uoishelpers.resolvers import DeleteError, InputModelMixin, InsertError, Upd
 from src.GraphTypeDefinitions.ApplicationInfo import ApplicationInfo
 from src.GraphTypeDefinitions.BaseGQLModel import BaseGQLModel, IDType, Relation
 
-from .utils import read_via_service, where_to_dict
+from .utils import admin_read_extensions, is_admin, read_via_service, where_to_dict
 
 FeedGQLModel = typing.Annotated['FeedGQLModel', strawberry.lazy('.FeedGQLModel')]
 
@@ -21,6 +21,8 @@ class FeedSourceInputFilter:
     entity_id: IDType
     entity_type_id: IDType
     owner_id: IDType
+    created: datetime.datetime
+    lastchange: datetime.datetime
 
 
 @strawberry.federation.type(
@@ -28,7 +30,7 @@ class FeedSourceInputFilter:
     description=(
         'FeedSource: one entity followed by a feed, e.g. "feed Moje projekty follows Project A". '
         'The feed shows activities of the entity identified by entityId and entityTypeId. '
-        'A user can read only sources of feeds they own.'
+        'A user can read only sources of feeds they own; a university administrator can read all.'
     ),
 )
 class FeedSourceGQLModel(BaseGQLModel):
@@ -56,35 +58,39 @@ class FeedSourceGQLModel(BaseGQLModel):
         return None if feed_id is None else await Feed.load_with_loader(info=info, id=feed_id)
 
 
-async def resolve_feed_source_by_id(info: ApplicationInfo, id: IDType) -> typing.Optional[FeedSourceGQLModel]:
+async def resolve_feed_source_by_id(info: ApplicationInfo, id: IDType, rbacobject_id: IDType, user_roles: typing.List[dict]) -> typing.Optional[FeedSourceGQLModel]:
     service = info.ServiceCtx.Services.FeedSourceService
-    row = await read_via_service(service.ReadById(ctx=info.ServiceCtx, id=id))
+    row = await read_via_service(service.ReadById(ctx=info.ServiceCtx, id=id, as_admin=is_admin(user_roles)))
     return FeedSourceGQLModel.from_db(row)
 
 
 async def resolve_feed_source_page(
     info: ApplicationInfo,
+    rbacobject_id: IDType,
+    user_roles: typing.List[dict],
     skip: typing.Annotated[typing.Optional[int], strawberry.argument(description='how many sources to skip')] = 0,
     limit: typing.Annotated[typing.Optional[int], strawberry.argument(description='how many sources to return')] = 10,
     orderby: typing.Annotated[typing.Optional[str], strawberry.argument(description='name of the field to order by')] = None,
     where: typing.Annotated[typing.Optional[FeedSourceInputFilter], strawberry.argument(description='filter')] = None,
 ) -> typing.List[FeedSourceGQLModel]:
     service = info.ServiceCtx.Services.FeedSourceService
-    rows = await read_via_service(service.ReadPage(ctx=info.ServiceCtx, skip=skip, limit=limit, orderby=orderby, where=where_to_dict(where)))
+    rows = await read_via_service(service.ReadPage(ctx=info.ServiceCtx, skip=skip, limit=limit, orderby=orderby, where=where_to_dict(where), as_admin=is_admin(user_roles)))
     return [FeedSourceGQLModel.from_db(row) for row in rows]
 
 
 @strawberry.interface(description='FeedSource queries')
 class FeedSourceQuery:
     feed_source_by_id: typing.Optional[FeedSourceGQLModel] = strawberry.field(
-        description='Get one feed source of the current user by its id (a foreign source returns an error)',
+        description='Get one feed source by its id: own sources for everybody, any source for a university administrator (otherwise a foreign source returns an error)',
         permission_classes=[OnlyForAuthentized],
         resolver=resolve_feed_source_by_id,
+        extensions=admin_read_extensions(FeedSourceGQLModel),
     )
     feed_source_page: typing.List[FeedSourceGQLModel] = strawberry.field(
-        description='Get a page of feed sources that belong to feeds of the current user',
+        description='Get a page of feed sources: sources of own feeds for everybody, all sources for a university administrator',
         permission_classes=[OnlyForAuthentized],
         resolver=resolve_feed_source_page,
+        extensions=admin_read_extensions(FeedSourceGQLModel),
     )
 
 

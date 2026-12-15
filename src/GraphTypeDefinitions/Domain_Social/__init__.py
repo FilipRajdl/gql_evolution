@@ -2,7 +2,7 @@ import strawberry
 
 from .FeedGQLModel import FeedGQLModel, FeedInputFilter, FeedMutation, FeedQuery
 from .FeedSourceGQLModel import FeedSourceGQLModel, FeedSourceInputFilter, FeedSourceMutation, FeedSourceQuery
-from .FeedTypeGQLModel import FeedTypeGQLModel, FeedTypeInputFilter, FeedTypeQuery
+from .FeedTypeGQLModel import FeedTypeGQLModel, FeedTypeInputFilter, FeedTypeMutation, FeedTypeQuery
 
 
 @strawberry.interface(description='Social domain queries')
@@ -11,7 +11,7 @@ class Query_Domain_Social(FeedQuery, FeedSourceQuery, FeedTypeQuery):
 
 
 @strawberry.interface(description='Social domain mutations')
-class Mutation_Domain_Social(FeedMutation, FeedSourceMutation):
+class Mutation_Domain_Social(FeedMutation, FeedSourceMutation, FeedTypeMutation):
     pass
 
 

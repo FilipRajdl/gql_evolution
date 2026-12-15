@@ -73,7 +73,8 @@ class FeedSourceService(BaseService[IDLoader[FeedSourceModel]]):
 
     
     @classmethod
-    async def ReadById(cls, ctx: ServiceContext, id):
+    async def ReadById(cls, ctx: ServiceContext, id, as_admin=False):
+        """as_admin: the caller is a university administrator (decided by the GraphQL layer from gql_ug roles) and may read any source."""
         if isinstance(id, str):
             id = uuid.UUID(id)
 
@@ -82,6 +83,9 @@ class FeedSourceService(BaseService[IDLoader[FeedSourceModel]]):
 
         if source is None:
             return None
+
+        if as_admin:
+            return source
 
         # Uživatel musí vlastnit samotný zdroj.
         await cls.EnsureUserIsOwnerForSource(
@@ -231,8 +235,14 @@ class FeedSourceService(BaseService[IDLoader[FeedSourceModel]]):
         orderby=None,
         desc=None,
         extendedfilter=None,
+        as_admin=False,
     ):
         user_id = ctx.Services.FeedsService._get_user_id(ctx)
+        if as_admin:
+            return await super().ReadPage(
+                ctx=ctx, skip=skip, limit=limit, where=where,
+                orderby=orderby, desc=desc, extendedfilter=extendedfilter,
+            )
 
         # Zdroj musi patrit uzivateli.
         filters = dict(extendedfilter or {})

@@ -50,8 +50,8 @@ class FakeSourceLoader:
     def __init__(self):
         self.sources = {}
 
-    async def filter_by(self, feed_id):
-        return [s for s in self.sources.values() if s.feed_id == feed_id]
+    async def page(self, limit=None, extendedfilter=None):
+        return [s for s in self.sources.values() if s.feed_id == extendedfilter["feed_id"]]
 
     async def delete(self, id_):
         self.sources.pop(id_, None)

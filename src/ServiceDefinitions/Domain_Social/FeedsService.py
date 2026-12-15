@@ -1,6 +1,8 @@
 
+import types
 import uuid
 
+import strawberry
 from uoishelpers.dataloaders.IDLoader import IDLoader
 
 from src.DBDefinitions import FeedsModel
@@ -73,7 +75,8 @@ class FeedsService(BaseService[IDLoader[FeedsModel]]):
 
     
     @classmethod
-    async def ReadById(cls, ctx, id):
+    async def ReadById(cls, ctx, id, as_admin=False):
+        """as_admin: the caller is a university administrator (decided by the GraphQL layer from gql_ug roles) and may read any feed."""
         user_id = cls._get_user_id(ctx)
 
         if isinstance(id, str):
@@ -85,7 +88,7 @@ class FeedsService(BaseService[IDLoader[FeedsModel]]):
         if feed is None:
             return None
 
-        if feed.owner_id != user_id:
+        if not as_admin and feed.owner_id != user_id:
             raise ServiceExceptionWithCode(
                 ERROR_MESSAGES[FEED_NOT_OWNER],
                 code=FEED_NOT_OWNER,
@@ -138,6 +141,55 @@ class FeedsService(BaseService[IDLoader[FeedsModel]]):
         return result
 
     @classmethod
+    async def UpdateByAdmin(cls, ctx, entity, extraValues=None):
+        """Administrator update of any feed (who is an administrator is checked by the RBAC extensions of the mutation).
+
+        Unlike Update, the owner may be changed; the feed's sources then move to the new owner too,
+        because a source is visible only when it and its feed have the same owner.
+        """
+        admin_id = cls._get_user_id(ctx)
+        loader = await cls.getLoader(ctx)
+        # uoishelpers re-primes the row after update under a string key, not the UUID key load() uses; drop the stale copy
+        loader.clear(entity.id)
+        feed = await loader.load(entity.id)
+        if feed is None:
+            raise ServiceExceptionWithCode(
+                ERROR_MESSAGES[FEED_NOT_FOUND],
+                code=FEED_NOT_FOUND,
+                location="FeedsService.UpdateByAdmin",
+            )
+
+        requested_owner = getattr(entity, "owner_id", None)
+        new_owner = feed.owner_id if requested_owner in (None, strawberry.UNSET) else requested_owner
+        if isinstance(new_owner, str):
+            new_owner = uuid.UUID(new_owner)
+
+        values = dict(extraValues or {})
+        values["id"] = feed.id
+        values["owner_id"] = new_owner
+        values["rbacobject_id"] = new_owner
+        values["changedby_id"] = admin_id
+
+        result = await super().Update(ctx=ctx, entity=entity, extraValues=values)
+        if result is None:
+            raise ServiceExceptionWithCode(
+                ERROR_MESSAGES[FEED_STALE_LASTCHANGE],
+                code=FEED_STALE_LASTCHANGE,
+                location="FeedsService.UpdateByAdmin",
+            )
+
+        source_loader = ctx.loaders.FeedSourceModel
+        # page() always queries the DB; filter_by() may return a list cached for 20 s that misses new sources
+        for source in await source_loader.page(limit=None, extendedfilter={"feed_id": feed.id}):
+            if source.owner_id != new_owner:
+                await source_loader.update(
+                    entity=types.SimpleNamespace(id=source.id, lastchange=source.lastchange),
+                    extraValues={"owner_id": new_owner, "rbacobject_id": new_owner, "changedby_id": admin_id},
+                )
+
+        return result
+
+    @classmethod
     async def Delete(cls, ctx, entity):
         # uoishelpers re-primes the row after update under a string key, not the UUID key load() uses; drop the stale copy
         (await cls.getLoader(ctx)).clear(entity.id)
@@ -156,7 +208,8 @@ class FeedsService(BaseService[IDLoader[FeedsModel]]):
 
         # sources belong to the feed (FK feed_sources.feed_id), so they go with it
         source_loader = ctx.loaders.FeedSourceModel
-        for source in list(await source_loader.filter_by(feed_id=feed.id)):
+        # page() always queries the DB; filter_by() may return a list cached for 20 s that misses new sources
+        for source in await source_loader.page(limit=None, extendedfilter={"feed_id": feed.id}):
             await source_loader.delete(source.id)
 
         return await super().Delete(
@@ -175,11 +228,13 @@ class FeedsService(BaseService[IDLoader[FeedsModel]]):
         orderby=None,
         desc=None,
         extendedfilter=None,
+        as_admin=False,
     ):
         user_id = cls._get_user_id(ctx)
 
         filters = dict(extendedfilter or {})
-        filters["owner_id"] = user_id
+        if not as_admin:
+            filters["owner_id"] = user_id
 
         return await super().ReadPage(
             ctx=ctx,

@@ -19,7 +19,11 @@ from src.ServiceDefinitions.Domain_Social.errors import (
     FEED_SOURCE_NOT_OWNER,
     FEED_SOURCE_STALE_LASTCHANGE,
     FEED_STALE_LASTCHANGE,
+    FEED_TYPE_HAS_CHILDREN,
+    FEED_TYPE_PARENT_NOT_FOUND,
+    FEED_TYPE_STALE_LASTCHANGE,
 )
+from src.ServiceDefinitions.Domain_Social.rbac import UNIVERSITY_RBACOBJECT_ID
 from tests.support.explicit_schema import create_explicit_test_schema
 from tests.support.fake_permissions_extension import FakeRolePermissionSchemaExtension
 from tests.support.fake_whoami_extension import FakeWhoAmIExtension
@@ -67,6 +71,7 @@ async def execute(tmp_path):
     yield run
 
     FakeWhoAmIExtension.reset()
+    FakeRolePermissionSchemaExtension.reset()
     await engine.dispose()
 
 
@@ -367,3 +372,133 @@ def test_systemdata_feeds_have_rbacobject_equal_to_owner():
     for table in ("feeds", "feed_sources"):
         for row in data[table]:
             assert row["rbacobject_id"] == row["owner_id"], (table, row["id"])
+
+
+NOT_AUTHORIZED = "468e8391-06a7-468e-a659-3d07bb83c977"  # UserAccessControlExtension (uoishelpers)
+
+
+def _as_admin():
+    FakeRolePermissionSchemaExtension.set_response({"result": [{"roletype": {"name": "administrátor"}}]})
+
+
+TYPE_INSERT = """
+mutation($t: FeedTypeInsertGQLModel!) {
+  feedTypeInsert(feedType: $t) {
+    __typename
+    ... on FeedTypeGQLModel { id name parentId rbacobjectId lastchange }
+    ... on FeedTypeGQLModelInsertError { msg code }
+  }
+}
+"""
+TYPE_UPDATE = """
+mutation($t: FeedTypeUpdateGQLModel!) {
+  feedTypeUpdate(feedType: $t) {
+    __typename
+    ... on FeedTypeGQLModel { id name nameEn lastchange }
+    ... on FeedTypeGQLModelUpdateError { msg code }
+  }
+}
+"""
+TYPE_DELETE = """
+mutation($t: FeedTypeDeleteGQLModel!) {
+  feedTypeDelete(feedType: $t) { __typename msg code }
+}
+"""
+FEED_ADMIN_UPDATE = """
+mutation($f: FeedAdminUpdateGQLModel!) {
+  feedAdminUpdate(feed: $f) {
+    __typename
+    ... on FeedGQLModel { id name ownerId rbacobjectId lastchange }
+    ... on FeedGQLModelUpdateError { msg code }
+  }
+}
+"""
+
+
+@pytest.mark.asyncio
+async def test_feed_type_insert_requires_administrator(execute):
+    result = await execute(TYPE_INSERT, {"t": {"name": "Bez role"}})
+    assert result.data["feedTypeInsert"]["__typename"] == "FeedTypeGQLModelInsertError"
+    assert result.data["feedTypeInsert"]["code"] == NOT_AUTHORIZED
+
+
+@pytest.mark.asyncio
+async def test_feed_type_crud_as_administrator(execute):
+    _as_admin()
+    root = (await execute(TYPE_INSERT, {"t": {"name": "Korenovy typ"}})).data["feedTypeInsert"]
+    assert root["__typename"] == "FeedTypeGQLModel"
+    assert root["rbacobjectId"] == UNIVERSITY_RBACOBJECT_ID
+    child = (await execute(TYPE_INSERT, {"t": {"name": "Podtyp", "parentId": root["id"]}})).data["feedTypeInsert"]
+    assert child["parentId"] == root["id"]
+
+    renamed = (await execute(TYPE_UPDATE, {"t": {"id": root["id"], "lastchange": root["lastchange"], "nameEn": "Root type"}})).data["feedTypeUpdate"]
+    assert renamed["__typename"] == "FeedTypeGQLModel"
+    assert renamed["name"] == "Korenovy typ"  # not sent -> unchanged
+    assert renamed["nameEn"] == "Root type"
+
+    stale = (await execute(TYPE_UPDATE, {"t": {"id": root["id"], "lastchange": root["lastchange"], "name": "X"}})).data["feedTypeUpdate"]
+    assert stale["code"] == FEED_TYPE_STALE_LASTCHANGE
+
+    has_children = (await execute(TYPE_DELETE, {"t": {"id": root["id"], "lastchange": renamed["lastchange"]}})).data["feedTypeDelete"]
+    assert has_children["code"] == FEED_TYPE_HAS_CHILDREN
+
+    assert (await execute(TYPE_DELETE, {"t": {"id": child["id"], "lastchange": child["lastchange"]}})).data["feedTypeDelete"] is None
+    assert (await execute(TYPE_DELETE, {"t": {"id": root["id"], "lastchange": renamed["lastchange"]}})).data["feedTypeDelete"] is None
+    assert (await execute("query($id: UUID!) { feedTypeById(id: $id) { id } }", {"id": root["id"]})).data["feedTypeById"] is None
+
+
+@pytest.mark.asyncio
+async def test_feed_type_insert_with_unknown_parent_is_error(execute):
+    _as_admin()
+    result = (await execute(TYPE_INSERT, {"t": {"name": "Sirotek", "parentId": str(uuid.uuid4())}})).data["feedTypeInsert"]
+    assert result["code"] == FEED_TYPE_PARENT_NOT_FOUND
+
+
+@pytest.mark.asyncio
+async def test_feed_admin_update_requires_administrator(execute):
+    result = await execute(FEED_ADMIN_UPDATE, {"f": {"id": str(OTHER_FEED), "lastchange": "2020-01-01T00:00:00", "name": "X"}})
+    assert result.data["feedAdminUpdate"]["code"] == NOT_AUTHORIZED
+
+
+@pytest.mark.asyncio
+async def test_feed_admin_update_moves_foreign_feed_with_sources_to_new_owner(execute):
+    _as_admin()
+    lastchange = (await execute(READ_FEED, {"id": str(OTHER_FEED)})).data["feedById"]["lastchange"]
+
+    moved = (await execute(FEED_ADMIN_UPDATE, {"f": {"id": str(OTHER_FEED), "lastchange": lastchange, "name": "Prevzaty feed", "ownerId": str(ME)}})).data["feedAdminUpdate"]
+    assert moved["__typename"] == "FeedGQLModel"
+    assert moved["ownerId"] == str(ME)
+    assert moved["rbacobjectId"] == str(ME)
+
+    # the feed and its source are now visible to the new owner
+    feeds = (await execute("{ feedPage(limit: 100) { id } }")).data["feedPage"]
+    assert str(OTHER_FEED) in {f["id"] for f in feeds}
+    sources = (await execute("{ feedSourcePage(limit: 100) { id ownerId } }")).data["feedSourcePage"]
+    assert {"id": str(OTHER_SOURCE), "ownerId": str(ME)} in sources
+
+
+@pytest.mark.asyncio
+async def test_feed_page_date_filter(execute):
+    recent = (await execute('{ feedPage(where: {created: {_gt: "2000-01-01T00:00:00"}}) { id } }')).data["feedPage"]
+    assert [f["id"] for f in recent] == [str(MY_FEED)]
+    old = await execute('{ feedPage(where: {lastchange: {_lt: "2000-01-01T00:00:00"}}) { id } }')
+    assert old.errors is None
+    assert old.data["feedPage"] == []
+
+
+@pytest.mark.asyncio
+async def test_administrator_reads_all_feeds_and_sources(execute):
+    _as_admin()
+    foreign = await execute(READ_FEED, {"id": str(OTHER_FEED)})
+    assert foreign.errors is None
+    assert foreign.data["feedById"]["id"] == str(OTHER_FEED)
+
+    feeds = (await execute("{ feedPage(limit: 100) { id } }")).data["feedPage"]
+    assert {f["id"] for f in feeds} == {str(MY_FEED), str(OTHER_FEED)}
+
+    sources = (await execute("{ feedSourcePage(limit: 100) { id } }")).data["feedSourcePage"]
+    assert {s["id"] for s in sources} == {str(MY_SOURCE), str(OTHER_SOURCE)}
+
+    source = await execute(READ_SOURCE, {"id": str(OTHER_SOURCE)})
+    assert source.errors is None
+    assert source.data["feedSourceById"]["id"] == str(OTHER_SOURCE)

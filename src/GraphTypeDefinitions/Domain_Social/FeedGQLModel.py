@@ -4,12 +4,16 @@ import typing
 import strawberry
 from uoishelpers.gqlpermissions import OnlyForAuthentized
 from uoishelpers.gqlpermissions.LoadDataExtension import LoadDataExtension
+from uoishelpers.gqlpermissions.UserAccessControlExtension import UserAccessControlExtension
+from uoishelpers.gqlpermissions.UserRoleProviderExtension import UserRoleProviderExtension
 from uoishelpers.resolvers import DeleteError, InputModelMixin, InsertError, UpdateError, VectorResolver, createInputs2
 
 from src.GraphTypeDefinitions.ApplicationInfo import ApplicationInfo
 from src.GraphTypeDefinitions.BaseGQLModel import BaseGQLModel, IDType, Relation
 
-from .utils import read_via_service, where_to_dict
+from src.ServiceDefinitions.Domain_Social.rbac import ADMIN_ROLES
+
+from .utils import UniversityRbacProviderExtension, admin_read_extensions, is_admin, read_via_service, where_to_dict
 
 FeedSourceGQLModel = typing.Annotated['FeedSourceGQLModel', strawberry.lazy('.FeedSourceGQLModel')]
 FeedSourceInputFilter = typing.Annotated['FeedSourceInputFilter', strawberry.lazy('.FeedSourceGQLModel')]
@@ -23,6 +27,8 @@ class FeedInputFilter:
     description: str
     color: str
     owner_id: IDType
+    created: datetime.datetime
+    lastchange: datetime.datetime
 
 
 @strawberry.federation.type(
@@ -30,7 +36,7 @@ class FeedInputFilter:
     description=(
         'Feed: a named, user-owned overview of activities in the information system '
         '(e.g. "Moje projekty", "Grantové výzvy"). Which entities it follows is defined by its sources. '
-        'A user can read only feeds they own.'
+        'A user can read only feeds they own; a university administrator can read all feeds.'
     ),
 )
 class FeedGQLModel(BaseGQLModel):
@@ -59,35 +65,39 @@ class FeedGQLModel(BaseGQLModel):
     )
 
 
-async def resolve_feed_by_id(info: ApplicationInfo, id: IDType) -> typing.Optional[FeedGQLModel]:
+async def resolve_feed_by_id(info: ApplicationInfo, id: IDType, rbacobject_id: IDType, user_roles: typing.List[dict]) -> typing.Optional[FeedGQLModel]:
     service = info.ServiceCtx.Services.FeedsService
-    row = await read_via_service(service.ReadById(ctx=info.ServiceCtx, id=id))
+    row = await read_via_service(service.ReadById(ctx=info.ServiceCtx, id=id, as_admin=is_admin(user_roles)))
     return FeedGQLModel.from_db(row)
 
 
 async def resolve_feed_page(
     info: ApplicationInfo,
+    rbacobject_id: IDType,
+    user_roles: typing.List[dict],
     skip: typing.Annotated[typing.Optional[int], strawberry.argument(description='how many feeds to skip')] = 0,
     limit: typing.Annotated[typing.Optional[int], strawberry.argument(description='how many feeds to return')] = 10,
     orderby: typing.Annotated[typing.Optional[str], strawberry.argument(description='name of the field to order by')] = None,
     where: typing.Annotated[typing.Optional[FeedInputFilter], strawberry.argument(description='filter')] = None,
 ) -> typing.List[FeedGQLModel]:
     service = info.ServiceCtx.Services.FeedsService
-    rows = await read_via_service(service.ReadPage(ctx=info.ServiceCtx, skip=skip, limit=limit, orderby=orderby, where=where_to_dict(where)))
+    rows = await read_via_service(service.ReadPage(ctx=info.ServiceCtx, skip=skip, limit=limit, orderby=orderby, where=where_to_dict(where), as_admin=is_admin(user_roles)))
     return [FeedGQLModel.from_db(row) for row in rows]
 
 
 @strawberry.interface(description='Feed queries')
 class FeedQuery:
     feed_by_id: typing.Optional[FeedGQLModel] = strawberry.field(
-        description='Get one feed of the current user by its id (a foreign feed returns an error)',
+        description='Get one feed by its id: own feeds for everybody, any feed for a university administrator (otherwise a foreign feed returns an error)',
         permission_classes=[OnlyForAuthentized],
         resolver=resolve_feed_by_id,
+        extensions=admin_read_extensions(FeedGQLModel),
     )
     feed_page: typing.List[FeedGQLModel] = strawberry.field(
-        description='Get a page of feeds owned by the current user',
+        description='Get a page of feeds: own feeds for everybody, all feeds for a university administrator',
         permission_classes=[OnlyForAuthentized],
         resolver=resolve_feed_page,
+        extensions=admin_read_extensions(FeedGQLModel),
     )
 
 
@@ -111,6 +121,17 @@ class FeedInsertGQLModel(InputModelMixin):
     color: typing.Optional[str] = strawberry.field(description='Color of the feed, e.g. "#3498db"', default=None)
     createdby_id: strawberry.Private[IDType] = None
     rbacobject_id: strawberry.Private[IDType] = None
+
+
+@strawberry.input(description='Input for an administrator update of any feed. Fields left out are not changed; changing ownerId moves the feed with its sources to another user.')
+class FeedAdminUpdateGQLModel:
+    id: IDType = strawberry.field(description='ID of the feed to update')
+    lastchange: datetime.datetime = strawberry.field(description='lastchange read together with the feed (optimistic concurrency token)')
+    name: typing.Optional[str] = strawberry.field(description='New name of the feed', default=strawberry.UNSET)
+    description: typing.Optional[str] = strawberry.field(description='New description of the feed', default=strawberry.UNSET)
+    color: typing.Optional[str] = strawberry.field(description='New color of the feed, e.g. "#3498db"', default=strawberry.UNSET)
+    owner_id: typing.Optional[IDType] = strawberry.field(description='ID of the user who becomes the new owner', default=strawberry.UNSET)
+    changedby_id: strawberry.Private[IDType] = None
 
 
 @strawberry.input(description='Input for deleting a feed (its sources are deleted too); lastchange must be the value you last read.')
@@ -163,6 +184,37 @@ class FeedMutation:
                 ErrorClass=UpdateError[FeedGQLModel],
                 code='8f2d4c61-0b7a-4e93-a5d8-c41e7f2b9063',
                 location='feed_update',
+                _input=feed,
+                _entity=FeedGQLModel.from_dataclass(db_row),
+            ),
+            OK=FeedGQLModel.from_dataclass,
+        )
+
+    @strawberry.mutation(
+        description='Administrator update of any user\'s feed, including a change of owner. Requires the role "administrátor" on the university; fails when lastchange is outdated.',
+        permission_classes=[OnlyForAuthentized],
+        extensions=[
+            UserAccessControlExtension[UpdateError, FeedGQLModel](roles=ADMIN_ROLES),
+            UserRoleProviderExtension[UpdateError, FeedGQLModel](),
+            UniversityRbacProviderExtension[UpdateError, FeedGQLModel](),
+            LoadDataExtension[UpdateError, FeedGQLModel](),
+        ],
+    )
+    async def feed_admin_update(
+        self,
+        info: ApplicationInfo,
+        feed: FeedAdminUpdateGQLModel,
+        db_row: typing.Any,
+        rbacobject_id: IDType,
+        user_roles: typing.List[dict],
+    ) -> typing.Union[FeedGQLModel, UpdateError[FeedGQLModel]]:
+        service = info.ServiceCtx.Services.FeedsService
+        return await service.ExecuteServiceMethod(
+            service.UpdateByAdmin(ctx=info.ServiceCtx, entity=feed),
+            Error=service.CreateErrorCallback(
+                ErrorClass=UpdateError[FeedGQLModel],
+                code='20e35d6c-99e8-40c9-853c-6ed54b6987d1',
+                location='feed_admin_update',
                 _input=feed,
                 _entity=FeedGQLModel.from_dataclass(db_row),
             ),

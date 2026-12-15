@@ -8,31 +8,36 @@
       "id": "eedaeb4e-302f-4bb9-8f10-a93d7e28c0d5",
       "name": "Pracovni feedy",
       "name_en": "Work feeds",
-      "parent_id": null
+      "parent_id": null,
+      "rbacobject_id": "d75d64a4-bf5f-43c5-9c14-8fda7aff6c09"
     },
     {
       "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
       "name": "Projektove feedy",
       "name_en": "Project feeds",
-      "parent_id": "eedaeb4e-302f-4bb9-8f10-a93d7e28c0d5"
+      "parent_id": "eedaeb4e-302f-4bb9-8f10-a93d7e28c0d5",
+      "rbacobject_id": "d75d64a4-bf5f-43c5-9c14-8fda7aff6c09"
     },
     {
       "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
       "name": "Grantove feedy",
       "name_en": "Grant feeds",
-      "parent_id": "eedaeb4e-302f-4bb9-8f10-a93d7e28c0d5"
+      "parent_id": "eedaeb4e-302f-4bb9-8f10-a93d7e28c0d5",
+      "rbacobject_id": "d75d64a4-bf5f-43c5-9c14-8fda7aff6c09"
     },
     {
       "id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
       "name": "Univerzitni feedy",
       "name_en": "University feeds",
-      "parent_id": null
+      "parent_id": null,
+      "rbacobject_id": "d75d64a4-bf5f-43c5-9c14-8fda7aff6c09"
     },
     {
       "id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
       "name": "Fakultni feedy",
       "name_en": "Faculty feeds",
-      "parent_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+      "parent_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "rbacobject_id": "d75d64a4-bf5f-43c5-9c14-8fda7aff6c09"
     }
   ],
   "feeds": [
