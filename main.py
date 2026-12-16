@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse
 from strawberry.fastapi import GraphQLRouter
 
 from src.DBDefinitions.runtime import Database, DatabaseSettings
@@ -31,3 +33,32 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.include_router(GraphQLRouter(schema, context_getter=get_gql_context), prefix='/gql')
+
+
+# Static pages from public/ (graphiql from the hrbolek/frontend image, the rest from hrbolek/gql_ug); they all talk to /gql.
+PUBLIC = Path(__file__).parent / 'public'
+
+
+@app.get('/graphiql', response_class=FileResponse)
+async def graphiql():
+    return PUBLIC / 'graphiql.html'
+
+
+@app.get('/voyager', response_class=FileResponse)
+async def voyager():
+    return PUBLIC / 'voyager.html'
+
+
+@app.get('/doc', response_class=FileResponse)
+async def doc():
+    return PUBLIC / 'liveschema.html'
+
+
+@app.get('/ui', response_class=FileResponse)
+async def ui():
+    return PUBLIC / 'livedata.html'
+
+
+@app.get('/test', response_class=FileResponse)
+async def test():
+    return PUBLIC / 'tests.html'
